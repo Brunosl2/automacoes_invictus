@@ -1,11 +1,12 @@
-import os
+﻿import os
 from dotenv import load_dotenv
 from serpapi import GoogleSearch
-from crewai import Crew, Agent, Task
-from langchain_openai import ChatOpenAI
+from crewai import Crew, Agent, Task, LLM
 
 load_dotenv()
-llm = ChatOpenAI(temperature=0.4)
+llm_thinking = LLM(model="gemini/gemini-2.5-flash", temperature=0.4)
+llm_no_think = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
+llm_fast     = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
 
 # -------------------------------
 # Catálogo fixo de links internos (Francine)
@@ -99,6 +100,13 @@ def buscar_concorrentes_serpapi_texto(palavra_chave: str) -> str:
 # -------------------------------
 # Função principal (Francine)
 # -------------------------------
+from crews._common import sanitizar_links as _sanitizar_base
+
+
+def sanitizar_links(html: str) -> str:
+    return _sanitizar_base(html, LINKS_INTERNOS_FRANCINE, WHITELIST_EXTERNOS_FRANCINE)
+
+
 def build_crew_francine(tema: str, palavra_chave: str):
     """
     Gera SOMENTE o conteúdo do post (HTML do body), pronto para WordPress, para a
@@ -115,7 +123,6 @@ def build_crew_francine(tema: str, palavra_chave: str):
     - Anchors descritivas; externos com target="_blank" rel="noopener noreferrer".
     - Conclusão sem CTA comercial; CTA na assinatura final da Dra. Francine.
     """
-    llm_local = llm
 
     # Monta referências e links automaticamente
     dados_concorrencia_txt = buscar_concorrentes_serpapi_texto(palavra_chave)
@@ -128,63 +135,63 @@ def build_crew_francine(tema: str, palavra_chave: str):
         role="Redator de Introdução (Dermatologia)",
         goal="Escrever introdução clara e acolhedora (2–3 parágrafos) no tom da clínica, citando a palavra‑chave 1x.",
         backstory="Copywriter sênior em saúde; parágrafos curtos, linguagem acessível e responsável; sem imagens.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_outline = Agent(
         role="Arquiteto de Estrutura (H2/H3) numerada",
         goal="Definir 5–7 H2 numerados (1., 2., 3., ...), com H3 opcionais; cobrir intenção de busca do paciente e incluir a palavra‑chave em pelo menos um heading.",
         backstory="Especialista em outline SEO para saúde; nunca usa H1; títulos informativos e específicos.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_thinking,
     )
 
     agente_desenvolvimento = Agent(
         role="Redator de Desenvolvimento (Educação em Saúde)",
         goal="Preencher cada seção com orientação prática, sem promessas; variar semântica da keyword sem stuffing e sem inserir imagens.",
         backstory="Produz conteúdo útil, com exemplos, listas e linguagem clara; sem autopromoção.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_conclusao = Agent(
         role="Redator de Conclusão (sem CTA)",
         goal="Encerrar resumindo aprendizados e próximos passos práticos, sem CTA comercial.",
         backstory="Fechamentos objetivos e empáticos.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_unificador = Agent(
         role="Unificador de Conteúdo HTML",
         goal="Unir tudo em HTML único (apenas body), coerente, sem redundância, mantendo numeração e sem imagens.",
         backstory="Editor técnico focado em semântica limpa para WordPress.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_linkagem = Agent(
         role="Planejador e Implementador de Linkagem (EEAT)",
         goal="Inserir links internos/externos de forma natural e distribuída, priorizando autoridade médica.",
         backstory="Especialista em internal linking e EEAT para área da saúde.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_contato = Agent(
         role="Responsável por Assinatura (Clínica Francine)",
         goal="Anexar assinatura institucional da clínica ao final do HTML (CTA/WhatsApp), sem alterar o conteúdo anterior.",
         backstory="Padronização e identidade da Dra. Francine.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_revisor = Agent(
         role="Revisor Sênior PT-BR",
         goal="Listar melhorias objetivas (bullets) em clareza, gramática, estilo, linkagem e regras SEO.",
         backstory="Revisor de saúde; corta redundâncias e mantém consistência.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_thinking,
     )
 
     agente_executor = Agent(
         role="Executor de Revisões",
         goal="Aplicar todas as melhorias preservando estrutura semântica e linkagem.",
         backstory="Editor/Dev de HTML limpo.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     # ==== Tarefas ====
@@ -214,6 +221,9 @@ Crie a ESTRUTURA (apenas headings) para '{tema}':
 - Incluir um H2 equivalente a "Erros comuns e armadilhas" e outro a "Exemplos práticos / aplicação".
 - Títulos específicos para dermatologia, claros e não genéricos.
 - Nunca usar <h1>. Não incluir conteúdo; só <h2>/<h3>.
+- Alinhar os H2 com a intenção de busca: responder diretamente o que o usuário quer saber sobre o tema.
+- Trabalhar entidades semânticas: incluir nos headings termos correlatos, sinônimos e subtemas que reforcem a autoridade temática.
+
 Baseie a cobertura na intenção de busca do paciente e lacunas dos concorrentes:
 {dados_concorrencia_txt}
 """.strip(),
@@ -315,6 +325,16 @@ Revise o HTML final quanto a:
 - Estilo: H2 numerados, parágrafos curtos, listas quando úteis, distribuição de links.
 - Coerência e distribuição de links; âncoras descritivas; ausência de overstuffing de '{palavra_chave}'.
 - Respeito às proibições de imagens e de <h1>.
+Checklist de qualidade obrigatório — verificar TODOS os itens antes de finalizar:
+- CTA ético: evitar "agende agora", "não adie", "invista na sua saúde", "transformação". Preferir linguagem educativa e neutra.
+- Assinatura: está personalizada e profissional (com CRM/CREFITO/OAB quando aplicável)?
+- Linguagem ética: ausência de promessas de resultado, tom de diagnóstico ou urgência. Usar "pode estar associado", "a avaliação profissional é recomendada", "a conduta depende do caso".
+- SEO local: cidade/bairro/região do cliente aparecem de forma natural no corpo (mínimo 2 ocorrências)?
+- Conexão com serviço: o artigo conecta o tema ao serviço/especialidade real do cliente?
+- Profundidade: há causas, sinais, critérios de avaliação, exemplos práticos e orientações concretas?
+- Intenção de busca: os H2s respondem ao que o usuário busca? Alinhamento com a palavra-chave e entidades do tema?
+- Links internos: levam a páginas reais e relevantes? Âncoras descritivas (nunca "clique aqui")?
+
 Saída: lista de melhorias acionáveis em bullets JSON‑like:
 - {{"campo":"trecho/resumo","problema":"...","acao":"..."}}
 """.strip(),

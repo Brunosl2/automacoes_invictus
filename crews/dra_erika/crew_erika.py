@@ -1,12 +1,13 @@
-import os
+﻿import os
 from dotenv import load_dotenv
 from serpapi import GoogleSearch
-from crewai import Crew, Agent, Task
-from langchain_openai import ChatOpenAI
+from crewai import Crew, Agent, Task, LLM
 
 
 load_dotenv()
-llm = ChatOpenAI(temperature=0.4)
+llm_thinking = LLM(model="gemini/gemini-2.5-flash", temperature=0.4)
+llm_no_think = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
+llm_fast     = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
 
 def buscar_concorrentes_serpapi(palavra_chave):
     search = GoogleSearch({
@@ -35,7 +36,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Especialista em comunicar temas de dermatologia clínica, cirúrgica e estética com ênfase em saúde e prevenção.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_no_think,
     )
 
     agente_meio_h2 = Agent(
@@ -44,7 +45,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Especialista em estruturar conteúdos médicos para facilitar a leitura e reforçar autoridade profissional.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_thinking,
     )
 
     agente_meio_lista = Agent(
@@ -53,7 +54,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Profissional com experiência em comunicar tecnologias, cuidados estéticos e dermatológicos com linguagem técnica e acessível.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_no_think,
     )
 
     agente_conclusao = Agent(
@@ -62,7 +63,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Especialista em conclusões institucionais na área médica, focada em reforçar confiança e credibilidade.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_no_think,
     )
 
     agente_contato = Agent(
@@ -71,7 +72,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Responsável por reforçar a presença institucional da Dra. Erika, com foco em comunicação acolhedora e profissional.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_fast,
     )
 
     agente_unificador = Agent(
@@ -80,7 +81,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Especialista em estruturação de conteúdo médico para web, focando em legibilidade e organização.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_fast,
     )
 
     agente_revisor = Agent(
@@ -89,7 +90,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Revisora experiente em conteúdos médicos, estética e saúde, com foco na combinação de técnica e acolhimento.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_thinking,
     )
 
     agente_executor = Agent(
@@ -98,7 +99,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Responsável por ajustar e finalizar conteúdos para publicação, garantindo fidelidade à proposta editorial.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_no_think,
     )
 
     agente_seo = Agent(
@@ -107,7 +108,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Consultor de SEO para clínicas médicas, focado em otimizar conteúdo para buscas locais e médicas.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_no_think,
     )
 
     agente_finalizador = Agent(
@@ -116,7 +117,7 @@ def build_crew_erika(tema: str, palavra_chave: str):
         backstory="Responsável por transformar conteúdos finais em JSON estruturado para publicação automatizada.",
         verbose=True,
         allow_delegation=False,
-        llm=llm,
+        llm=llm_fast,
     )
 
     tarefas = [
@@ -135,6 +136,13 @@ Considere este resumo da concorrência:\n\n{dados_concorrencia}""",
 
         Task(
             description=f"""Desenvolva parágrafos <p> e listas <ul><li> com base nos subtítulos sobre '{tema}', explicando tratamentos, tecnologias e cuidados recomendados.
+Diretrizes de qualidade obrigatórias:
+- SEO local: inserir cidade/bairro/região do cliente de forma natural (mínimo 2 menções no corpo).
+- Conexão com serviço: mencionar como o tema se relaciona ao serviço/especialidade real do cliente.
+- Profundidade: incluir causas, sinais, critérios de avaliação, exemplos práticos e orientações concretas. Evitar generalidades vagas.
+- Semântica/entidades: usar variações e termos correlatos à keyword (sinônimos, subtemas, entidades do domínio).
+- Linguagem ética: evitar tom de diagnóstico, promessa de resultado ou urgência. Usar "pode estar associado", "a avaliação profissional é recomendada".
+
 Considere este resumo da concorrência:\n\n{dados_concorrencia}""",
             expected_output="Conteúdo em HTML detalhado, claro e técnico.",
             agent=agente_meio_lista
@@ -167,7 +175,18 @@ Baseie-se neste resumo da concorrência:\n\n{dados_concorrencia}""",
         ),
 
         Task(
-            description="Revisar o conteúdo com foco em clareza técnica, tom acolhedor e consistência com a comunicação da Dra. Erika.",
+            description=(
+            "Revise o conteúdo quanto a:\n"
+            "- Ortografia/gramática PT-BR; clareza; tom acolhedor e técnico.\n"
+            "- CTA ético: evitar agende agora, não adie, invista na sua saúde. Preferir linguagem educativa.\n"
+            "- Assinatura personalizada e profissional (com CRM/CREFITO quando aplicável).\n"
+            "- Linguagem ética: ausência de promessas, diagnóstico ou urgência.\n"
+            "- SEO local: cidade/bairro do cliente aparece de forma natural no corpo (mínimo 2x)?\n"
+            "- Conexão com serviço: o artigo conecta o tema à atuação real da Dra. Erika?\n"
+            "- Profundidade: causas, sinais, exemplos práticos e orientações concretas?\n"
+            "- Links reais e relevantes? Âncoras descritivas (nunca clique aqui)?\n"
+            "Saída: lista de melhorias acionáveis em bullets."
+        ),
             expected_output="Lista de ajustes e sugestões.",
             agent=agente_revisor
         ),

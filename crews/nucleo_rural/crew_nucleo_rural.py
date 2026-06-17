@@ -1,11 +1,33 @@
-import os
+﻿import os
 from dotenv import load_dotenv
 from serpapi import GoogleSearch
-from crewai import Crew, Agent, Task
-from langchain_openai import ChatOpenAI
+from crewai import Crew, Agent, Task, LLM
 
 load_dotenv()
-llm = ChatOpenAI(temperature=0.4)
+
+# ── Configuração do cliente ───────────────────────────────────────────────────
+CLIENTE = {
+    "nome":          "Núcleo Rural Saúde Animal",
+    "especialidade": "Suplementação e Nutrição Animal",
+    "credenciais":   "",
+    "cidade":        "São José do Rio Preto",
+    "estado":        "SP",
+    "bairro":        "",
+    "servicos":      [
+        "suplementos minerais para gado de corte",
+        "suplementos minerais para gado de leite",
+        "nutracêuticos para saúde animal",
+    ],
+    "publico":       "pecuaristas, produtores rurais e criadores de gado de corte e leite",
+    "diferencial":   "soluções de alta tecnologia em suplementação e nutrição animal para aumento de produtividade no campo",
+    "segmento":      "agronegócio",
+    "assinatura":    "Núcleo Rural — Suplementação e Nutrição Animal em São José do Rio Preto/SP",
+}
+_localidade = (CLIENTE["bairro"] + ", " if CLIENTE["bairro"] else "") + CLIENTE["cidade"] + "/" + CLIENTE["estado"]
+_servicos_resumo = " | ".join(CLIENTE["servicos"][:4])
+llm_thinking = LLM(model="gemini/gemini-2.5-flash", temperature=0.4)
+llm_no_think = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
+llm_fast     = LLM(model="gemini/gemini-2.5-flash", temperature=0.4, thinking={"type": "disabled"})
 
 # -------------------------------
 # Catálogo fixo de links internos (Núcleo Rural)
@@ -100,6 +122,13 @@ def buscar_concorrentes_serpapi_texto(palavra_chave: str) -> str:
 # -------------------------------
 # Função principal — Núcleo Rural
 # -------------------------------
+from crews._common import sanitizar_links as _sanitizar_base
+
+
+def sanitizar_links(html: str) -> str:
+    return _sanitizar_base(html, LINKS_INTERNOS_NUCLEO, WHITELIST_EXTERNOS)
+
+
 def build_crew_nucleorural(tema: str, palavra_chave: str):
     """
     Gera SOMENTE o conteúdo do post (HTML do body), pronto para WordPress, no tom Núcleo Rural.
@@ -116,7 +145,6 @@ def build_crew_nucleorural(tema: str, palavra_chave: str):
     - Conclusão sem CTA comercial; CTA na assinatura ao final.
     - Linguagem técnica e direta, focada em resultados práticos no campo (pecuária, manejo, sanidade, produtividade).
     """
-    llm_local = llm
 
     # Monta referências e links automaticamente
     dados_concorrencia_txt = buscar_concorrentes_serpapi_texto(palavra_chave)
@@ -129,63 +157,63 @@ def build_crew_nucleorural(tema: str, palavra_chave: str):
         role="Redator de Introdução Agro",
         goal="Escrever introdução clara e objetiva (2–3 parágrafos) no tom técnico da Núcleo Rural, citando a palavra‑chave 1x.",
         backstory="Especialista em conteúdo para produtores rurais; prioriza clareza, contexto prático e ganho de produtividade.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_outline = Agent(
         role="Arquiteto de Estrutura (H2/H3) com numeração",
         goal="Definir 5–7 H2 numerados (1., 2., 3., ...), com H3 opcionais; cobrir a intenção de busca e incluir a palavra‑chave em pelo menos um heading.",
         backstory="Especialista em outline SEO para agronegócio; nunca usa H1; títulos específicos.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_thinking,
     )
 
     agente_desenvolvimento = Agent(
         role="Redator de Desenvolvimento Agro",
         goal="Preencher cada seção com <p> curtos e listas com foco em manejo, sanidade, índices zootécnicos e ROI.",
         backstory="Conteúdo útil, direto, com exemplos de campo (bezerros, ganho de peso, IATF, controle de parasitas, bem‑estar animal).",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_conclusao = Agent(
         role="Redator de Conclusão (sem CTA)",
         goal="Encerrar resumindo aprendizados e próximos passos práticos (checklist de implementação, métricas para acompanhar).",
         backstory="Fechamentos objetivos para tomada de decisão no campo.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     agente_unificador = Agent(
         role="Unificador de Conteúdo HTML",
         goal="Unir tudo em HTML único (apenas body), coerente, sem redundância, com numeração dos H2 e sem imagens.",
         backstory="Editor técnico focado em semântica e limpeza de HTML.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_linkagem = Agent(
         role="Planejador e Implementador de Linkagem",
         goal="Inserir links internos/externos de forma natural e distribuída, respeitando todas as regras e o tom Núcleo Rural.",
         backstory="Especialista em internal linking e EEAT para agro.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_contato = Agent(
         role="Responsável por Contato e Assinatura (Núcleo Rural)",
         goal="Anexar assinatura institucional da Núcleo Rural ao final do HTML (CTA/WhatsApp), sem alterar o conteúdo anterior.",
         backstory="Padronização e identidade institucional focada no produtor rural.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_fast,
     )
 
     agente_revisor = Agent(
         role="Revisor Sênior",
         goal="Listar melhorias objetivas (bullets) em clareza, gramática, estilo, distribuição de links e regras SEO.",
         backstory="Revisor PT‑BR; corta redundâncias; mantém consistência.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_thinking,
     )
 
     agente_executor = Agent(
         role="Executor de Revisões",
         goal="Aplicar todas as melhorias preservando estrutura semântica e linkagem.",
         backstory="Editor/Dev de HTML limpo.",
-        verbose=True, allow_delegation=False, llm=llm_local,
+        verbose=True, allow_delegation=False, llm=llm_no_think,
     )
 
     # ==== Tarefas ====
@@ -215,6 +243,9 @@ Crie a ESTRUTURA (apenas headings) para '{tema}':
 - Incluir um H2 equivalente a "Erros comuns e armadilhas" e outro a "Exemplos práticos / aplicação".
 - Títulos específicos, claros e não genéricos; foco em manejo/indicadores/implementação/ROI.
 - Nunca usar <h1>. Não incluir conteúdo; só <h2>/<h3>.
+- Alinhar os H2 com a intenção de busca: responder diretamente o que o usuário quer saber sobre o tema.
+- Trabalhar entidades semânticas: incluir nos headings termos correlatos, sinônimos e subtemas que reforcem a autoridade temática.
+
 Baseie a cobertura na intenção de busca e em lacunas/oportunidades dos concorrentes:
 {dados_concorrencia_txt}
 """.strip(),
@@ -233,6 +264,13 @@ Desenvolva o CORPO a partir dos H2/H3 definidos, mantendo a numeração dos H2:
 - PROIBIDO inserir imagens.
 - Não inventar novos headings; usar apenas os fornecidos.
 - Quando fizer sentido, inclua links internos naturais no corpo (anchors descritivas).
+Diretrizes de qualidade obrigatórias:
+- SEO local: inserir de forma natural "{_localidade}" no corpo do texto (mínimo 2 menções). Evitar repetição artificial.
+- Conexão com serviço: conectar o tema aos serviços reais do cliente — {_servicos_resumo}.
+- Profundidade: incluir causas, sinais, critérios de avaliação, exemplos práticos e orientações concretas. Evitar generalidades vagas.
+- Semântica/entidades: usar variações e termos correlatos à keyword (sinônimos, subtemas, entidades do domínio).
+- Linguagem ética: evitar tom de diagnóstico, promessa de resultado ou urgência. Usar "pode estar associado", "a avaliação profissional é recomendada".
+
 Concorrência (inspiração – NÃO copiar):
 {dados_concorrencia_txt}
 """.strip(),
@@ -317,6 +355,16 @@ Revise o HTML final quanto a:
 - Estilo: H2 numerados, parágrafos curtos, listas quando úteis, distribuição de links.
 - Coerência e distribuição de links; âncoras descritivas; ausência de overstuffing de '{palavra_chave}'.
 - Respeito às proibições de imagens e de <h1>.
+Checklist de qualidade obrigatório — verificar TODOS os itens antes de finalizar:
+- CTA ético: evitar "agende agora", "não adie", "invista na sua saúde", "transformação". Preferir linguagem educativa e neutra.
+- Assinatura: está personalizada e profissional (com CRM/CREFITO/OAB quando aplicável)?
+- Linguagem ética: ausência de promessas de resultado, tom de diagnóstico ou urgência. Usar "pode estar associado", "a avaliação profissional é recomendada", "a conduta depende do caso".
+- SEO local: cidade/bairro/região do cliente aparecem de forma natural no corpo (mínimo 2 ocorrências)?
+- Conexão com serviço: o artigo conecta o tema ao serviço/especialidade real do cliente?
+- Profundidade: há causas, sinais, critérios de avaliação, exemplos práticos e orientações concretas?
+- Intenção de busca: os H2s respondem ao que o usuário busca? Alinhamento com a palavra-chave e entidades do tema?
+- Links internos: levam a páginas reais e relevantes? Âncoras descritivas (nunca "clique aqui")?
+
 Saída: lista de melhorias acionáveis em bullets JSON‑like:
 - {{"campo":"trecho/resumo","problema":"...","acao":"..."}}
 """.strip(),
